@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/lib/logic.ts", "test/**/*.ts"],
+  "compilerOptions": { "outDir": ".test-dist", "noEmit": false, "rootDir": "." }
+}
