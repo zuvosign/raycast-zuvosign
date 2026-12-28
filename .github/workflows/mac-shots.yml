@@ -1,0 +1,87 @@
+name: mac-shots
+
+# Store screenshots from a real Raycast window on a GitHub macOS runner.
+# The PDF, the people and the list are invented; nothing is sent to the API, so no key is needed here.
+on:
+  push:
+    branches: [mac-shots]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Screen
+        run: |
+          mkdir -p shots
+          brew install displayplacer cliclick || true
+          displayplacer list | head -40 || true
+      - name: Double-density screen
+        continue-on-error: true
+        run: |
+          displayplacer "id:1 res:1920x1080 hz:60 color_depth:7 scaling:off origin:(0,0) degree:0" || true
+          clang -fobjc-arc -framework Foundation -framework CoreGraphics -Wl,-undefined,dynamic_lookup .github/mac-shots/vdisplay.m -o /tmp/vdisplay
+          (nohup /tmp/vdisplay > /tmp/vdisplay.log 2>&1 &); sleep 8; cat /tmp/vdisplay.log
+          cp .github/mac-shots/wallpaper.png "$HOME/Pictures/wallpaper.png"
+          osascript -l JavaScript -e 'ObjC.import("AppKit"); const u=$.NSURL.fileURLWithPath("'"$HOME"'/Pictures/wallpaper.png"); const s=$.NSScreen.screens; for (let i=0;i<s.count;i++) $.NSWorkspace.sharedWorkspace.setDesktopImageURLForScreenOptionsError(u, s.objectAtIndex(i), $(), null); s.count'
+          sleep 3; screencapture -x shots/00-screen.png; sips -g pixelWidth shots/00-screen.png
+      - name: Install and open Raycast
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          brew install --cask --no-quarantine raycast || brew install --cask raycast
+          xattr -dr com.apple.quarantine /Applications/Raycast.app || true
+          (open /Applications/Raycast.app > open.log 2>&1 &) ; sleep 30
+          screencapture -x shots/01-after-open.png || true
+          pgrep -fl Raycast || echo 'Raycast not running'
+      - name: Allow Raycast to read the Finder selection and the screen (runner only)
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          U="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          S="/Library/Application Support/com.apple.TCC/TCC.db"
+          now=$(date +%s)
+          COLS="service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags,last_modified"
+          creq() { codesign -d -r- "$1" 2>&1 | sed -n 's/^designated => //p' | csreq -r- -b /tmp/cr.bin && xxd -p /tmp/cr.bin | tr -d '\n'; }
+          RC=$(creq /Applications/Raycast.app); FC=$(creq /System/Library/CoreServices/Finder.app)
+          echo "csreq lengths: raycast ${#RC} finder ${#FC}"
+          sqlite3 "$U" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,indirect_object_identifier_type,indirect_object_identifier,indirect_object_code_identity,flags,last_modified) VALUES ('kTCCServiceAppleEvents','com.raycast.macos',0,2,3,1,X'$RC',0,'com.apple.finder',X'$FC',0,$now);" || echo 'user TCC failed'
+          for svc in kTCCServiceAccessibility kTCCServiceScreenCapture kTCCServicePostEvent; do
+            sudo sqlite3 "$S" "INSERT OR REPLACE INTO access ($COLS) VALUES ('$svc','com.raycast.macos',0,2,3,1,0,'UNUSED',0,$now);" || echo "system TCC $svc failed"
+          done
+          sqlite3 "$U" "select service,client,auth_value,length(csreq) from access where client like '%raycast%';" || true
+          killall tccd || true; sudo killall tccd || true
+      - name: Pictures only, never in the Store code - invented answers and names
+        run: |
+          mkdir -p /tmp/demo && node .github/mac-shots/pdf.mjs /tmp/demo/harbor-lane-lease.pdf
+          node .github/mac-shots/shot-build.mjs
+      - name: Load the extension in development mode
+        timeout-minutes: 6
+        continue-on-error: true
+        run: |
+          (npx ray develop > ray-develop.log 2>&1 &) ; sleep 60
+          tail -20 ray-develop.log || true
+          screencapture -x shots/02-after-develop.png || true
+      - name: Pictures taken with Raycast's Window Capture
+        timeout-minutes: 20
+        continue-on-error: true
+        run: bash .github/mac-shots/shots.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: mac-shots
+          path: |
+            shots/
+            ray-develop.log
+            metadata/
+          retention-days: 3
