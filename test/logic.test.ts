@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appLink, checkForm, downloadName, envelopeData, errorLine, isPdf, statusOf, titleFromPath, validKey, waitingFor, words, type Envelope } from "../src/lib/logic";
+import { appLink, checkForm, downloadName, envelopeData, errorLine, isPdf, keyPrint, sentWords, statusOf, titleFromPath, validKey, waitingFor, words, type Envelope } from "../src/lib/logic";
 
 test("keys", () => {
   assert.equal(validKey("zs_test_abcdefgh2345_" + "Ab3".repeat(13) + "X"), true);
@@ -53,4 +53,15 @@ test("macOS and Windows words", () => {
   assert.equal(words("darwin").files, "Finder");
   assert.equal(words("win32").files, "File Explorer");
   assert.equal(titleFromPath("C:\\Users\\ines\\harbor-lane_lease.pdf"), "harbor lane lease");
+});
+
+test("the key's fingerprint and the words for a test key", () => {
+  const test = "zs_test_abcdefgh2345_" + "Ab3".repeat(13) + "X";
+  const live = test.replace("test", "live");
+  assert.match(keyPrint(test), /^[0-9a-f]{16}$/);
+  assert.equal(keyPrint(test), keyPrint(` ${test} `));
+  assert.notEqual(keyPrint(test), keyPrint(live));
+  assert.match(sentWords(test).sentLine, /nobody was emailed/);
+  assert.match(sentWords(test).remindedLine, /nobody was emailed/);
+  assert.match(sentWords(live).sentLine, /emailed it/);
 });
